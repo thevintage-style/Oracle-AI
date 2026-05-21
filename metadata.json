@@ -1,0 +1,6 @@
+{
+  "name": "Oracle AI",
+  "description": "An AI-powered UPSC mentor giving personalized mentorship, structured study plans, syllabus tracking, daily current affairs analysis, interactive mock interviews with feedback, a dual notedpad, and a revision workspace.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
