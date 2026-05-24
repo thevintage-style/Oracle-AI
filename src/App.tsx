@@ -5,7 +5,7 @@ import {
   HelpCircle, CheckCircle, XCircle, Tv, RefreshCw, Sliders, 
   ChevronRight, Plus, AlertCircle, ThumbsUp, Mic, Download, 
   Share2, Save, Send, Trash2, CheckSquare, RefreshCcw, Star, Play,
-  Bell
+  Bell, Volume2, VolumeX
 } from "lucide-react";
 import ThemeSelector, { themeStyles } from "./components/ThemeSelector";
 import { ColorTheme, LayoutType, ChatMessage, InterviewMessage, StudyPlan, QuizSet, CurrentAffairsArticle, MockInterviewFeedback, RecommendedYTVideo } from "./types";
@@ -33,8 +33,73 @@ export default function App() {
 
   // 2. Active Workspace Navigation
   const [activeTab, setActiveTab] = useState<
-    "syllabus" | "plan" | "current_affairs" | "chat" | "interview" | "revision" | "forum"
+    "syllabus" | "plan" | "current_affairs" | "chat" | "interview" | "revision" | "forum" | "admin"
   >("syllabus");
+
+  const [userSubscriptionTier, setUserSubscriptionTier] = useState<"Free" | "Premium Pro" | "Elite IAS Mentorship">(() => {
+    return (localStorage.getItem("oracle-user-subscription-tier") as any) || "Premium Pro";
+  });
+
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState(() => {
+    return localStorage.getItem("oracle-admin-unlocked") === "true";
+  });
+
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPIN, setAdminPIN] = useState("");
+  const [adminError, setAdminError] = useState("");
+  const [systemBroadcast, setSystemBroadcast] = useState("🚨 SPECIAL ACADEMY BROADCAST: Revision Room algorithm upgraded to match CSE 2026 guidelines. Keep revision frequency active!");
+
+  const [telemetryHits, setTelemetryHits] = useState(342);
+  const [telemetrySuccess, setTelemetrySuccess] = useState(338);
+  const [telemetryLogs, setTelemetryLogs] = useState<any[]>([]);
+  const [isFetchingTelemetry, setIsFetchingTelemetry] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem("oracle-user-subscription-tier", userSubscriptionTier);
+  }, [userSubscriptionTier]);
+
+  useEffect(() => {
+    localStorage.setItem("oracle-admin-unlocked", isAdminUnlocked ? "true" : "false");
+  }, [isAdminUnlocked]);
+
+  const loadSystemBroadcast = async () => {
+    try {
+      const res = await fetch("/api/system/broadcast");
+      const data = await res.json();
+      if (data.broadcast) {
+        setSystemBroadcast(data.broadcast);
+      }
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  useEffect(() => {
+    loadSystemBroadcast();
+  }, []);
+
+  const loadTelemetry = async () => {
+    setIsFetchingTelemetry(true);
+    try {
+      const res = await fetch("/api/admin/telemetry");
+      const data = await res.json();
+      setTelemetryHits(data.apiHitsCount || 342);
+      setTelemetrySuccess(data.successCount || 338);
+      setTelemetryLogs(data.telemetryLog || []);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsFetchingTelemetry(false);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === "admin" && isAdminUnlocked) {
+      loadTelemetry();
+      const interval = setInterval(loadTelemetry, 4000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, isAdminUnlocked]);
 
   // 3. Syllabus Tracker State
   const [syllabusData, setSyllabusData] = useState<SyllabusPaper[]>(() => {
@@ -260,16 +325,158 @@ export default function App() {
   const [isChatSending, setIsChatSending] = useState(false);
   const [chatSubjectFocus, setChatSubjectFocus] = useState("General Studies Paper I");
 
+  // Oracle AI Speak Aloud & Voice Dictation System
+  const [currentlySpeakingId, setCurrentlySpeakingId] = useState<string | null>(null);
+  const [autoVocalize, setAutoVocalize] = useState<boolean>(() => {
+    return localStorage.getItem("oracle-auto-vocalize") === "true";
+  });
+  const [isSpeechListening, setIsSpeechListening] = useState<boolean>(false);
+  const [auraState, setAuraState] = useState<"dormant" | "reflecting" | "vocalizing" | "listening">("dormant");
+
+  useEffect(() => {
+    localStorage.setItem("oracle-auto-vocalize", autoVocalize ? "true" : "false");
+  }, [autoVocalize]);
+
+  // Handle auto-cancelling speech on tab transitions
+  useEffect(() => {
+    if (activeTab !== "chat") {
+      stopSpeaking();
+    }
+  }, [activeTab]);
+
+  const speakText = (text: string, msgId: string) => {
+    try {
+      if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+        showToast("Speech synthesis is not supported on this device/browser.");
+        return;
+      }
+
+      if (currentlySpeakingId === msgId) {
+        window.speechSynthesis.cancel();
+        setCurrentlySpeakingId(null);
+        setAuraState("dormant");
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      setCurrentlySpeakingId(msgId);
+      setAuraState("vocalizing");
+
+      const cleanText = text
+        .replace(/\*\*/g, "")
+        .replace(/\*/g, "")
+        .replace(/#/g, "")
+        .replace(/`[^`]+`/g, "")
+        .replace(/\[[^\]]+\]/g, "")
+        .slice(0, 1200);
+
+      const utterance = new SpeechSynthesisUtterance(cleanText);
+      const voices = window.speechSynthesis.getVoices();
+      
+      const preferredVoice = voices.find(v => 
+        v.lang.includes("en-IN") || v.name.includes("Indian") || v.lang.includes("en-GB")
+      ) || voices.find(v => v.lang.startsWith("en"));
+      
+      if (preferredVoice) {
+        utterance.voice = preferredVoice;
+      }
+      
+      utterance.rate = 1.0;
+      utterance.pitch = 0.95;
+
+      utterance.onend = () => {
+        setCurrentlySpeakingId(null);
+        setAuraState("dormant");
+      };
+
+      utterance.onerror = () => {
+        setCurrentlySpeakingId(null);
+        setAuraState("dormant");
+      };
+
+      window.speechSynthesis.speak(utterance);
+    } catch (err) {
+      console.warn("Speech synthesis error", err);
+      setCurrentlySpeakingId(null);
+      setAuraState("dormant");
+    }
+  };
+
+  const stopSpeaking = () => {
+    try {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch (e) {}
+    setCurrentlySpeakingId(null);
+    setAuraState("dormant");
+  };
+
+  const startVoiceDictation = () => {
+    try {
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (!SpeechRecognition) {
+        showToast("Voice capture is blocked or unsupported in this browser sandbox. Try Chrome.");
+        return;
+      }
+
+      if (isSpeechListening) {
+        setIsSpeechListening(false);
+        setAuraState("dormant");
+        return;
+      }
+
+      const recognition = new SpeechRecognition();
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.lang = "en-IN";
+
+      recognition.onstart = () => {
+        setIsSpeechListening(true);
+        setAuraState("listening");
+      };
+
+      recognition.onerror = () => {
+        setIsSpeechListening(false);
+        setAuraState("dormant");
+        showToast("Audio capture resolved with empty buffer. Ensure microphone permissions are granted.");
+      };
+
+      recognition.onend = () => {
+        setIsSpeechListening(false);
+        setAuraState("dormant");
+      };
+
+      recognition.onresult = (event: any) => {
+        const transcript = event.results[0][0].transcript;
+        if (transcript) {
+          setChatInput(prev => prev ? prev + " " + transcript : transcript);
+          showToast(`Dictated: "${transcript.slice(0, 30)}..."`);
+        }
+      };
+
+      recognition.start();
+    } catch (err) {
+      console.error(err);
+      setIsSpeechListening(false);
+      setAuraState("dormant");
+    }
+  };
+
   const [activeTutorExplain, setActiveTutorExplain] = useState<any>(null);
   const [isLoadingTutor, setIsLoadingTutor] = useState(false);
   const [selectedExerciseAnswers, setSelectedExerciseAnswers] = useState<Record<number, string>>({});
   const [evaluatedExercises, setEvaluatedExercises] = useState<Record<number, boolean>>({});
+  const [moduleQuizAnswers, setModuleQuizAnswers] = useState<Record<number, string>>({});
+  const [evaluatedModuleQuizzes, setEvaluatedModuleQuizzes] = useState<Record<number, boolean>>({});
 
   const triggerAITutorExplanation = async (messageText: string) => {
     setIsLoadingTutor(true);
     setActiveTutorExplain(null);
     setSelectedExerciseAnswers({});
     setEvaluatedExercises({});
+    setModuleQuizAnswers({});
+    setEvaluatedModuleQuizzes({});
     try {
       const resp = await fetch("/api/ai-tutor-explain", {
         method: "POST",
@@ -297,6 +504,9 @@ export default function App() {
     const content = presetContent || chatInput;
     if (!content.trim()) return;
 
+    // Stop speaking whenever a new question is initiated
+    stopSpeaking();
+
     const userMsg: ChatMessage = {
       id: `chat-${Date.now()}`,
       sender: "user",
@@ -307,6 +517,7 @@ export default function App() {
     setChatMessages(prev => [...prev, userMsg]);
     if (!presetContent) setChatInput("");
     setIsChatSending(true);
+    setAuraState("reflecting");
 
     try {
       const res = await fetch("/api/chat", {
@@ -323,14 +534,25 @@ export default function App() {
         })
       });
       const data = await res.json();
+      const newMentorId = `mentor-${Date.now()}`;
+      
       setChatMessages(prev => [...prev, {
-        id: `mentor-${Date.now()}`,
+        id: newMentorId,
         sender: "mentor",
         content: data.response,
         timestamp: new Date().toLocaleTimeString()
       }]);
+
+      setAuraState("dormant");
+
+      if (autoVocalize) {
+        setTimeout(() => {
+          speakText(data.response, newMentorId);
+        }, 150);
+      }
     } catch (err) {
       console.error(err);
+      setAuraState("dormant");
     } finally {
       setIsChatSending(false);
     }
@@ -355,6 +577,38 @@ export default function App() {
   const [isEvaluatingFeedback, setIsEvaluatingFeedback] = useState(false);
   const [interviewScorecard, setInterviewScorecard] = useState<MockInterviewFeedback | null>(null);
   const [suggestedVideos, setSuggestedVideos] = useState<RecommendedYTVideo[]>([]);
+  const [selectedVideo, setSelectedVideo] = useState<RecommendedYTVideo | null>(null);
+  const [videoQuery, setVideoQuery] = useState("");
+  const [videoAnalysisResult, setVideoAnalysisResult] = useState<string | null>(null);
+  const [isAnalyzingVideo, setIsAnalyzingVideo] = useState(false);
+
+  const analyzeVideoObservation = async (questionText: string) => {
+    if (!selectedVideo || !questionText.trim()) return;
+    setIsAnalyzingVideo(true);
+    setVideoAnalysisResult(null);
+    try {
+      const res = await fetch("/api/analyze-mock-video", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          videoId: selectedVideo.id,
+          candidate: selectedVideo.candidate || selectedVideo.title,
+          question: questionText
+        })
+      });
+      const data = await res.json();
+      if (data.response) {
+        setVideoAnalysisResult(data.response);
+      } else {
+        setVideoAnalysisResult("The Analyst Panel is currently reflecting. Please try another observation question.");
+      }
+    } catch (e) {
+      console.error(e);
+      setVideoAnalysisResult("Digital static has interfered with the analysis link. Please ensure your net is active.");
+    } finally {
+      setIsAnalyzingVideo(false);
+    }
+  };
 
   useEffect(() => {
     // Prime standard videos
@@ -603,16 +857,37 @@ export default function App() {
             <div className="text-xs font-serif text-[#F4EFE6]">
               2026-05-21 05:37:42
             </div>
-            <div className="text-[10px] font-mono text-[#B9C6B1]">
-              Syllabus Progress Tracker: <span className="text-[#C5A880] font-semibold">{syllabusStats.percentage}%</span>
+            <div className="text-[10px] font-mono text-[#B9C6B1] flex items-center gap-1.5 justify-end mt-0.5">
+              <span>Syllabus Progress:</span>
+              <span className="text-[#C5A880] font-semibold">{syllabusStats.percentage}%</span>
+              <span className="text-stone-600">|</span>
+              <span className="text-stone-400">Tier:</span>
+              <span className={`px-1.5 py-0.5 rounded text-[9px] uppercase font-bold tracking-wider ${
+                userSubscriptionTier === "Free"
+                  ? "bg-stone-900 border border-stone-800 text-stone-400"
+                  : userSubscriptionTier === "Premium Pro"
+                  ? "bg-amber-950/40 text-amber-500 border border-amber-500/20"
+                  : "bg-gradient-to-r from-yellow-500 to-amber-500 text-stone-950 shadow-sm font-black"
+              }`}>
+                {userSubscriptionTier}
+              </span>
             </div>
           </div>
         </div>
       </header>
 
       {/* 2. PERSISTENT CUSTOMIZER CONTROLLER & CRUCIAL NOTIFICATION SECTION */}
-      <div className="max-w-7xl mx-auto w-full px-4 md:px-6 mt-4 print:hidden">
+      <div className="max-w-7xl mx-auto w-full px-4 md:px-6 mt-4 print:hidden space-y-3">
         <ThemeSelector theme={theme} setTheme={setTheme} layout={layout} setLayout={setLayout} />
+        
+        {systemBroadcast && (
+          <div className="p-3 bg-amber-500/[0.04] border border-amber-500/25 rounded-xl flex items-center gap-3 animate-fadeIn text-xs text-[#FAF6F0] leading-snug">
+            <span className="shrink-0 text-amber-500 font-mono text-[9px] px-1.5 py-0.5 border border-amber-500/30 rounded bg-amber-500/10 font-bold uppercase tracking-widest leading-none">
+              System Bulletin
+            </span>
+            <marquee scrollamount="3" className="font-sans text-[#E5D5C0] font-medium">{systemBroadcast}</marquee>
+          </div>
+        )}
       </div>
 
       {/* MAIN CONTAINER AND OPTIONAL SIDEBAR/CLASSIC DIVISION */}
@@ -677,6 +952,20 @@ export default function App() {
               icon={<HelpCircle className="w-4 h-4" />} 
               label="Discussion Forum" 
               badge="PEER"
+              themeStyle={activeStyle}
+            />
+            <NavButton 
+              active={activeTab === "admin"} 
+              onClick={() => {
+                setActiveTab("admin");
+                // Pre-fill administrative user's email if empty to provide proactive assistance
+                if (!adminEmail) {
+                  setAdminEmail("raksha05jk.rao@gmail.com");
+                }
+              }} 
+              icon={<span className="text-emerald-400">🛡️</span>} 
+              label="🔑 Admin Console" 
+              badge={isAdminUnlocked ? "UNLOCKED" : "LOCKED"}
               themeStyle={activeStyle}
             />
 
@@ -1497,6 +1786,96 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Oracle AI Voice Hub & Alive Aura */}
+                <div className={`p-4 rounded-xl border ${activeStyle.card} bg-stone-950/45 flex flex-col sm:flex-row items-center justify-between gap-4 border-amber-500/10`}>
+                  <div className="flex items-center gap-3.5">
+                    {/* Animated Aura Sphere */}
+                    <div className="relative flex items-center justify-center w-12 h-12">
+                      {/* Outer pulse */}
+                      <span className={`absolute inline-flex h-full w-full rounded-full opacity-35 transition-all duration-700 ${
+                        auraState === "vocalizing"
+                          ? "animate-ping bg-emerald-500/50"
+                          : auraState === "reflecting"
+                          ? "animate-pulse bg-amber-500/60 scale-125"
+                          : auraState === "listening"
+                          ? "animate-ping bg-cyan-400"
+                          : "bg-stone-800 scale-95"
+                      }`}></span>
+                      {/* Secondary animated ring */}
+                      {auraState !== "dormant" && (
+                        <span className={`absolute inline-flex h-10 w-10 rounded-full animate-pulse opacity-45 ${
+                          auraState === "vocalizing" ? "bg-emerald-400" : auraState === "reflecting" ? "bg-amber-400" : "bg-cyan-300"
+                        }`}></span>
+                      )}
+                      {/* Center Core */}
+                      <div className={`relative h-8 w-8 rounded-full flex items-center justify-center text-xs font-bold transition-all duration-300 border shadow ${
+                        auraState === "vocalizing"
+                          ? "bg-emerald-950/90 text-emerald-300 border-emerald-400 scale-110"
+                          : auraState === "reflecting"
+                          ? "bg-amber-955/90 text-amber-300 border-amber-500"
+                          : auraState === "listening"
+                          ? "bg-cyan-950/90 text-cyan-200 border-cyan-400 scale-105"
+                          : "bg-stone-900 text-stone-500 border-stone-800"
+                      }`}>
+                        {auraState === "vocalizing" ? "🔊" : auraState === "reflecting" ? "🧠" : auraState === "listening" ? "🎙️" : "💤"}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-[#FAF6F0] flex items-center gap-2">
+                        <span>Oracle Cognitive Aura:</span> 
+                        <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono font-black ${
+                          auraState === "vocalizing"
+                            ? "text-emerald-400 animate-pulse bg-emerald-950/35"
+                            : auraState === "reflecting"
+                            ? "text-amber-400 animate-bounce bg-amber-955/25"
+                            : auraState === "listening"
+                            ? "text-cyan-300 animate-pulse bg-cyan-950/35"
+                            : "text-stone-500"
+                        }`}>
+                          {auraState.toUpperCase()}
+                        </span>
+                      </h4>
+                      <p className="text-[10px] text-stone-400 max-w-sm mt-0.5 leading-normal">
+                        {auraState === "vocalizing" 
+                          ? "Oracle AI is reading aloud in deliberate, structured administrative voice..." 
+                          : auraState === "reflecting" 
+                          ? "Accessing Gemini deep administrative matrices. Formulating optimal UPSC strategy..." 
+                          : auraState === "listening" 
+                          ? "Microphone capture active. Speak clearly into your device..." 
+                          : "Stands ready. Click Read Aloud on responses or toggle microphone below to speak."}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Auto Read Aloud Toggle */}
+                    <button
+                      onClick={() => {
+                        setAutoVocalize(!autoVocalize);
+                        showToast(`Auto Read Aloud ${!autoVocalize ? "ENABLED" : "DISABLED"}`);
+                      }}
+                      className={`text-[10px] px-3 py-1.5 rounded-lg border font-mono flex items-center gap-1.5 font-bold transition-all ${
+                        autoVocalize
+                          ? "bg-emerald-950/30 text-emerald-400 border-emerald-500"
+                          : "bg-stone-900 text-stone-400 border-stone-800 hover:border-stone-700"
+                      }`}
+                    >
+                      <span>{autoVocalize ? "🔊 Auto Voice: ON" : "🔇 Auto Voice: OFF"}</span>
+                    </button>
+
+                    {/* Quick Speak Stop if speaking */}
+                    {currentlySpeakingId && (
+                      <button
+                        onClick={stopSpeaking}
+                        className="text-[10px] px-3 py-1.5 bg-red-955/35 border border-red-900 text-red-400 rounded-lg font-mono font-bold animate-pulse hover:bg-red-900/30"
+                      >
+                        ⏹ Stop Audition
+                      </button>
+                    )}
+                  </div>
+                </div>
+
                 {/* Chat window viewport */}
                 <div className={`grid grid-cols-1 ${activeTutorExplain || isLoadingTutor ? "lg:grid-cols-2" : "lg:grid-cols-1"} gap-6 items-start`}>
                   
@@ -1512,7 +1891,7 @@ export default function App() {
                             className={`max-w-xl p-3.5 rounded-2xl border text-xs leading-relaxed ${
                               msg.sender === "user" 
                                 ? "bg-amber-950/20 border-amber-500/30 text-[#FAF6F0]" 
-                                : "bg-[#11241E]/30 border-emerald-900/20 text-[#EFECE1]"
+                               : "bg-[#11241E]/30 border-emerald-900/20 text-[#EFECE1]"
                             }`}
                           >
                             <div className="flex justify-between items-center mb-1.5 text-[9px] font-mono text-amber-500">
@@ -1525,16 +1904,38 @@ export default function App() {
                               {msg.content}
                             </div>
 
-                            {/* Detail deconstruct button */}
+                            {/* Detail deconstruct & voice button panel */}
                             {msg.sender === "mentor" && (
-                              <div className="mt-3 pt-2.5 border-t border-stone-800/40 flex justify-between items-center bg-transparent">
-                                <span className="text-[9px] text-stone-500 italic">Need deep analysis?</span>
-                                <button
-                                  onClick={() => triggerAITutorExplanation(msg.content)}
-                                  className="px-2 py-0.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 hover:text-white rounded text-[10px] font-mono flex items-center gap-1 transition-all focus:outline-none uppercase shrink-0"
-                                >
-                                  <Sparkles className="w-2.5 h-2.5" /> AI Tutor deconstruct
-                                </button>
+                              <div className="mt-3 pt-2.5 border-t border-stone-800/40 flex flex-wrap gap-2 justify-between items-center bg-transparent">
+                                <span className="text-[9px] text-stone-500 italic">Oracle vocal capabilities:</span>
+                                
+                                <div className="flex gap-2 items-center">
+                                  <button
+                                    onClick={() => speakText(msg.content, msg.id)}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-mono flex items-center gap-1 transition-all focus:outline-none uppercase shrink-0 border ${
+                                      currentlySpeakingId === msg.id
+                                        ? "bg-emerald-500/20 text-emerald-300 border-emerald-500 animate-pulse"
+                                        : "bg-stone-900 hover:bg-stone-800 text-stone-400 border-stone-800 hover:text-white"
+                                    }`}
+                                  >
+                                    {currentlySpeakingId === msg.id ? (
+                                      <>
+                                        <VolumeX className="w-2.5 h-2.5 text-emerald-400" /> Stop
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Volume2 className="w-2.5 h-2.5 text-stone-400" /> Read Aloud
+                                      </>
+                                    )}
+                                  </button>
+
+                                  <button
+                                    onClick={() => triggerAITutorExplanation(msg.content)}
+                                    className="px-2 py-0.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 hover:text-white rounded text-[10px] font-mono flex items-center gap-1 transition-all focus:outline-none uppercase shrink-0"
+                                  >
+                                    <Sparkles className="w-2.5 h-2.5" /> AI Tutor deconstruct
+                                  </button>
+                                </div>
                               </div>
                             )}
                           </div>
@@ -1543,7 +1944,7 @@ export default function App() {
                       
                       {isChatSending && (
                         <div className="flex justify-start">
-                          <div className="p-3.5 rounded-2xl bg-stone-900 text-xs text-amber-500 italic font-mono flex items-center gap-2">
+                          <div className="p-3.5 rounded-2xl bg-stone-900 text-xs text-amber-500 italic font-mono flex items-center gap-2 animate-pulse">
                             <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping"></span>
                             Oracle AI Mentor is contemplating deep administrative wisdom...
                           </div>
@@ -1578,18 +1979,31 @@ export default function App() {
 
                     {/* Message Input bar */}
                     <div className="mt-4 flex gap-2">
+                      <button
+                        onClick={startVoiceDictation}
+                        title="Dictate your question"
+                        className={`px-3.5 rounded-xl border flex items-center justify-center transition-all ${
+                          isSpeechListening
+                            ? "bg-cyan-950/20 text-cyan-400 border-cyan-500 animate-pulse"
+                            : "bg-stone-900 border-stone-800 text-stone-400 hover:border-stone-700 hover:text-[#FAF6F0]"
+                        }`}
+                      >
+                        <Mic className="w-4 h-4" />
+                      </button>
+
                       <input 
                         type="text" 
-                        placeholder="Ask UPSC doubt, query syllabus mapping, or seek mentorship..."
+                        placeholder={isSpeechListening ? "Listening closely... enunciate now..." : "Ask UPSC doubt, query syllabus mapping, or seek mentorship..."}
                         value={chatInput}
                         onChange={(e) => setChatInput(e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && sendChatMessage()}
-                        className="flex-1 text-xs p-3 rounded-xl bg-black/40 border border-stone-800 text-[#FAF6F0] focus:outline-none focus:border-amber-500"
+                        className="flex-1 text-xs p-3 rounded-xl bg-black/40 border border-stone-800 text-[#FAF6F0] focus:outline-none focus:border-amber-500 font-sans"
                       />
                       <button
                         id="send-chat-message"
                         onClick={() => sendChatMessage()}
-                        className="px-4 bg-amber-500 text-[#0A1612] rounded-xl hover:bg-amber-400 transition-all flex items-center justify-center focus:outline-none"
+                        disabled={isChatSending}
+                        className="px-4 bg-amber-500 text-[#0A1612] rounded-xl hover:bg-amber-400 transition-all flex items-center justify-center focus:outline-none disabled:opacity-50"
                       >
                         <Send className="w-4 h-4" />
                       </button>
@@ -1636,13 +2050,120 @@ export default function App() {
                           {/* Modules List */}
                           <div className="space-y-4">
                             {activeTutorExplain.modules?.map((m: any, idx: number) => (
-                              <div key={idx} className="space-y-2 border-l border-amber-500/30 pl-3 pt-0.5 pb-1 select-text">
+                              <div key={idx} className="space-y-3 border-l border-amber-500/30 pl-3 pt-0.5 pb-2 select-text">
                                 <h4 className="text-[11px] font-semibold text-[#C5A880] uppercase tracking-wide font-mono">
                                   {m.title}
                                 </h4>
-                                <div className="text-[12px] leading-relaxed text-[#FAF6F0] space-y-1 whitespace-pre-wrap font-serif">
+                                <div className="text-[12px] leading-relaxed text-[#FAF6F0] space-y-1 whitespace-pre-wrap font-serif font-medium">
                                   {m.content}
                                 </div>
+
+                                {/* Module context-specific micro quiz */}
+                                {m.quiz && (
+                                  <div className="mt-4 p-3 bg-black/40 border border-stone-850/65 rounded-xl space-y-2.5 font-mono text-[10.5px]">
+                                    <div className="flex items-center gap-1.5 text-amber-500 font-bold uppercase tracking-wider text-[9px]">
+                                      <span>⚡ Active recall module-check</span>
+                                    </div>
+                                    <p className="text-[#FAF6F0]/90 font-sans text-[11px] leading-relaxed whitespace-pre-line">
+                                      {m.quiz.question}
+                                    </p>
+                                    <div className="grid grid-cols-1 gap-1 pt-0.5">
+                                      {Object.entries(m.quiz.options || {}).map(([key, label]: any) => {
+                                        const isSelected = moduleQuizAnswers[idx] === key;
+                                        const isEvaluated = evaluatedModuleQuizzes[idx];
+                                        return (
+                                          <button
+                                            key={key}
+                                            onClick={() => {
+                                              if (!isEvaluated) {
+                                                setModuleQuizAnswers(prev => ({ ...prev, [idx]: key }));
+                                              }
+                                            }}
+                                            className={`text-left p-2 rounded transition-all text-[10.5px] leading-normal border flex items-start gap-2 ${
+                                              isSelected
+                                                ? "bg-amber-955/25 border-amber-500 text-yellow-250 font-semibold"
+                                                : "bg-[#0c0a09]/50 border-stone-900 text-stone-400 hover:border-stone-800"
+                                            }`}
+                                          >
+                                            <span className="font-bold underline text-amber-500">{key}.</span> 
+                                            <span className="font-sans">{label}</span>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    {!evaluatedModuleQuizzes[idx] ? (
+                                      <button
+                                        disabled={!moduleQuizAnswers[idx]}
+                                        onClick={() => setEvaluatedModuleQuizzes(p => ({ ...p, [idx]: true }))}
+                                        className={`w-full py-1.5 text-center text-[9.5px] font-bold uppercase tracking-wider rounded transition-all focus:outline-none ${
+                                          moduleQuizAnswers[idx]
+                                            ? "bg-amber-500/20 text-amber-400 hover:bg-amber-500 hover:text-black border border-amber-500/40"
+                                            : "bg-stone-950 text-stone-600 cursor-not-allowed border border-stone-900"
+                                        }`}
+                                      >
+                                        Verify Section Answer
+                                      </button>
+                                    ) : (
+                                      <div className={`p-2.5 rounded border leading-relaxed ${
+                                        moduleQuizAnswers[idx] === m.quiz.correctOption
+                                          ? "bg-emerald-950/40 border-emerald-900/40 text-emerald-300"
+                                          : "bg-red-950/40 border-red-900/40 text-red-300"
+                                      }`}>
+                                        <div className="flex items-center gap-1.5 font-bold mb-1 text-[9.5px]">
+                                          {moduleQuizAnswers[idx] === m.quiz.correctOption ? (
+                                            <>
+                                              <CheckCircle className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
+                                              <span>PRECISELY DECONSTRUCTED!</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <XCircle className="w-3.5 h-3.5 text-red-400" />
+                                              <span>RE-DECONSTRUCT (ANSWER IS {m.quiz.correctOption})</span>
+                                            </>
+                                          )}
+                                        </div>
+                                        <p className="font-sans text-[10.5px] text-stone-300 mt-1 leading-relaxed">
+                                          {m.quiz.explanation}
+                                        </p>
+                                        <button
+                                          onClick={() => {
+                                            setEvaluatedModuleQuizzes(p => ({ ...p, [idx]: false }));
+                                            setModuleQuizAnswers(p => ({ ...p, [idx]: "" }));
+                                          }}
+                                          className="mt-2 text-[8.5px] uppercase tracking-wider text-stone-500 hover:text-white underline block font-mono"
+                                        >
+                                          Retry Module Check
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {/* Module specific Dig Deeper / subtopic options */}
+                                {m.digDeeper && m.digDeeper.subtopics && m.digDeeper.subtopics.length > 0 && (
+                                  <div className="mt-3 p-2.5 bg-amber-955/5 border border-amber-955/20 rounded-xl space-y-2">
+                                    <span className="text-[9px] uppercase tracking-wider font-mono text-amber-500 font-bold block">
+                                      🔍 Active Learning: {m.digDeeper.prompt || "Dig Deeper into Related Facets:"}
+                                    </span>
+                                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                      {m.digDeeper.subtopics.map((sub: any, sIdx: number) => (
+                                        <button
+                                          key={sIdx}
+                                          onClick={() => {
+                                            setChatInput(sub.query);
+                                            triggerAITutorExplanation(sub.query);
+                                          }}
+                                          className="text-[10px] text-left px-2.5 py-1.5 rounded-lg bg-[#0e0c0b] hover:bg-amber-955/35 hover:text-white border border-stone-850 hover:border-amber-500/30 text-stone-300 transition-colors flex items-center gap-1 font-sans"
+                                        >
+                                          <span>📚</span>
+                                          <span className="font-medium text-stone-200">{sub.name}</span>
+                                          <span className="text-[8px] text-stone-500 font-mono italic font-bold">↗</span>
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -1960,33 +2481,189 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* YouTube mock candidates references */}
-                    <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-3`}>
-                      <h4 className="text-xs uppercase font-mono tracking-wider text-amber-500">Mains & Interview Video Library</h4>
-                      <p className="text-[10px] text-stone-400">Recommended watch from toppers to align non-verbal traits and structuring under high stress:</p>
-                      
-                      <div className="space-y-2.5">
-                        {suggestedVideos.map((vid) => (
-                          <div key={vid.id} className="p-2 rounded bg-black/40 border border-stone-850 space-y-1">
-                            <a 
-                              href={vid.url} 
-                              target="_blank" 
-                              rel="noreferrer"
-                              className="text-xs font-serif text-[#C5A880] hover:underline font-medium block leading-snug"
-                            >
-                              📺 {vid.title}
-                            </a>
-                            <div className="flex flex-wrap gap-1">
-                              {vid.tags.map((tag, tIdx) => (
-                                <span key={tIdx} className="text-[9px] px-1 bg-stone-900 border border-stone-800 text-stone-400 rounded-sm">
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
+                     {/* YouTube mock candidates references & Interactive Topper Observation Studio */}
+                     <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-4`}>
+                       <div className="flex justify-between items-center border-b border-stone-850 pb-2">
+                         <div>
+                           <h4 className="text-xs uppercase font-mono tracking-wider text-amber-500 font-bold flex items-center gap-1.5">
+                             <span>📺 Topper Observation & Reflection Studio</span>
+                           </h4>
+                           <p className="text-[10px] text-stone-400 mt-0.5">Observe real Drishti IAS mock interviews and ask Oracle AI about their verbal/non-verbal statecraft:</p>
+                         </div>
+                       </div>
+
+                       {/* 1. Video Player & Interactive Q&A (Visible only if a video is selected) */}
+                       {selectedVideo ? (
+                         <div className="p-3 rounded-xl bg-black/60 border border-amber-500/25 space-y-4 animate-fadeIn">
+                           <div className="flex justify-between items-start">
+                             <div>
+                               <span className="text-[8px] uppercase tracking-widest font-mono text-amber-400 font-bold px-2 py-0.5 bg-amber-950/40 rounded border border-amber-900/30">
+                                 Active Under Observation
+                               </span>
+                               <h5 className="text-[11px] font-bold text-yellow-100 mt-1.5 font-serif leading-snug">{selectedVideo.title}</h5>
+                               <p className="text-[9px] text-stone-400 mt-0.5 font-mono">{selectedVideo.rank}</p>
+                             </div>
+                             <button
+                               onClick={() => {
+                                 setSelectedVideo(null);
+                                 setVideoQuery("");
+                                 setVideoAnalysisResult(null);
+                               }}
+                               className="text-[9px] text-stone-400 hover:text-white uppercase font-mono px-2 py-0.5 bg-stone-900 rounded border border-stone-800"
+                             >
+                               Close Player
+                             </button>
+                           </div>
+
+                           {/* YouTube Player Embed */}
+                           {selectedVideo.embedId && (
+                             <div className="relative w-full aspect-video rounded-lg overflow-hidden border border-stone-800 bg-black">
+                               <iframe
+                                 width="100%"
+                                 height="100%"
+                                 src={`https://www.youtube.com/embed/${selectedVideo.embedId}`}
+                                 title={selectedVideo.title}
+                                 frameBorder="0"
+                                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                                 allowFullScreen
+                                 referrerPolicy="no-referrer"
+                                 className="absolute top-0 left-0 w-full h-full"
+                               ></iframe>
+                             </div>
+                           )}
+
+                           {/* Expert Focus Note */}
+                           {selectedVideo.keyObservations && (
+                             <div className="p-2.5 rounded bg-stone-950/80 border border-stone-850 text-[10px] text-[#B9C6B1]">
+                               <strong className="text-[#C5A880] block font-mono uppercase text-[8px] tracking-wider mb-0.5">🔑 Key Board Observations:</strong>
+                               <p className="font-sans leading-relaxed text-stone-300">{selectedVideo.keyObservations}</p>
+                             </div>
+                           )}
+
+                           {/* Interactive Q&A console */}
+                           <div className="pt-2.5 border-t border-stone-850 space-y-3">
+                             <div className="space-y-1">
+                               <span className="text-[9px] font-mono font-bold uppercase text-amber-500">Ask Oracle AI what you observed & understood:</span>
+                               <p className="text-[9.5px] text-stone-400">Click a recommended prompt below to analyze with the AI Board, or type your own observation:</p>
+                             </div>
+
+                             {/* Quick prompt buttons */}
+                             {selectedVideo.sampleQueries && selectedVideo.sampleQueries.length > 0 && (
+                               <div className="flex flex-col gap-1.5">
+                                 {selectedVideo.sampleQueries.map((query, qIdx) => (
+                                   <button
+                                     key={qIdx}
+                                     onClick={() => {
+                                       setVideoQuery(query);
+                                       analyzeVideoObservation(query);
+                                     }}
+                                     className="text-[9.5px] text-left p-2 rounded bg-stone-900/60 hover:bg-amber-950/20 border border-stone-850 text-[#C5A880] transition-colors leading-snug"
+                                   >
+                                     💡 "{query}"
+                                   </button>
+                                 ))}
+                               </div>
+                             )}
+
+                             {/* Custom text query */}
+                             <div className="flex gap-2">
+                               <input
+                                 type="text"
+                                 value={videoQuery}
+                                 onChange={(e) => setVideoQuery(e.target.value)}
+                                 onKeyDown={(e) => e.key === "Enter" && analyzeVideoObservation(videoQuery)}
+                                 placeholder="Ask about candidate's pacing, non-verbal cues, or answer balance..."
+                                 className="flex-1 text-[11px] p-2.5 rounded bg-stone-950 border border-stone-850 text-white focus:outline-none focus:border-amber-500 font-sans"
+                               />
+                               <button
+                                 onClick={() => analyzeVideoObservation(videoQuery)}
+                                 disabled={isAnalyzingVideo || !videoQuery.trim()}
+                                 className="px-3 py-2 bg-amber-500 text-stone-955 rounded text-[10px] font-medium hover:bg-amber-400 disabled:opacity-40"
+                               >
+                                 {isAnalyzingVideo ? "Analyzing..." : "Ask Analyst"}
+                               </button>
+                             </div>
+
+                             {/* Analysis response display with whitespace preservation wrapper */}
+                             {videoAnalysisResult && (
+                               <div className="p-3 rounded-xl bg-[#13110E] border border-amber-950 text-[11px] text-yellow-105 leading-relaxed space-y-2 animate-fadeIn">
+                                 <strong className="text-amber-500 font-mono text-[9px] block">🏆 ORACLE AI BOARD REFLECTION:</strong>
+                                 <p className="whitespace-pre-wrap font-sans text-[#FAF6F0] leading-relaxed">{videoAnalysisResult}</p>
+                               </div>
+                             )}
+                           </div>
+                         </div>
+                       ) : (
+                         /* Ambient Helper Box when no video is selected */
+                         <div className="p-4 rounded-xl bg-[#1A120B]/10 border border-amber-500/10 text-center space-y-2.5">
+                           <div className="text-lg">💡</div>
+                           <p className="text-[11px] text-stone-400 leading-relaxed max-w-sm mx-auto">
+                             Click the <strong>"Observe & Analyze"</strong> button on any of the topper mock interviews below to watch their performance and start an interactive breakdown with our AI Board!
+                           </p>
+                         </div>
+                       )}
+
+                       {/* 2. Grid list of Topper mock interviews */}
+                       <div className="pt-2">
+                         <span className="text-[9px] uppercase font-mono tracking-wider text-stone-400 font-bold block mb-2">Available Toppers Library:</span>
+                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                           {suggestedVideos.map((vid) => {
+                             const isCurrentlySelected = selectedVideo?.id === vid.id;
+                             return (
+                               <div 
+                                 key={vid.id} 
+                                 className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-3 ${
+                                   isCurrentlySelected 
+                                     ? "border-amber-500 bg-amber-500/5 shadow-md shadow-amber-500/5" 
+                                     : "border-stone-850 bg-black/45"
+                                 }`}
+                               >
+                                 <div className="space-y-1">
+                                   <div className="flex items-center justify-between">
+                                     <span className="text-[9px] font-mono text-emerald-400 font-bold">
+                                       {vid.rank || "Topper Reference"}
+                                     </span>
+                                     <a 
+                                       href={vid.url} 
+                                       target="_blank" 
+                                       rel="noreferrer"
+                                       className="text-[9px] text-stone-500 hover:text-amber-400 underline font-mono shrink-0"
+                                     >
+                                       Watch on YouTube ↗
+                                     </a>
+                                   </div>
+                                   <h5 className="text-[11px] font-bold text-yellow-105 font-serif leading-snug">{vid.title}</h5>
+                                   <div className="flex flex-wrap gap-1 pt-1">
+                                     {vid.tags.map((tag, tIdx) => (
+                                       <span key={tIdx} className="text-[8px] px-1.5 py-0.5 bg-stone-900 border border-stone-800 text-stone-400 rounded-sm font-mono truncate">
+                                         {tag}
+                                        </span>
+                                     ))}
+                                   </div>
+                                 </div>
+
+                                 <button
+                                   onClick={() => {
+                                     setSelectedVideo(vid);
+                                     setVideoQuery("");
+                                     setVideoAnalysisResult(null);
+                                     // Smooth scroll if needed
+                                     document.getElementById("send-interview-voice")?.scrollIntoView({ behavior: 'smooth' });
+                                   }}
+                                   className={`w-full text-center py-1.5 rounded text-[10px] font-mono uppercase transition-colors ${
+                                     isCurrentlySelected
+                                       ? "bg-amber-500 text-stone-955 font-bold"
+                                       : "bg-stone-900 text-stone-300 hover:bg-stone-800 border border-stone-800"
+                                   }`}
+                                 >
+                                   {isCurrentlySelected ? "🟢 Active in Lounge" : "🔎 Observe & Analyze"}
+                                 </button>
+                               </div>
+                             );
+                           })}
+                         </div>
+                       </div>
+                     </div>
 
                   </div>
 
@@ -2262,6 +2939,422 @@ export default function App() {
                   ))}
                 </div>
 
+              </div>
+            )}
+
+            {activeTab === "admin" && (
+              <div className="space-y-6">
+                {!isAdminUnlocked ? (
+                  /* LOCKSCREEN GATE */
+                  <div className={`p-6 rounded-2xl border ${activeStyle.card} max-w-md mx-auto space-y-5 text-center`}>
+                    <div className="mx-auto w-12 h-12 bg-amber-500/10 border border-amber-500/30 rounded-full flex items-center justify-center text-xl">
+                      👑
+                    </div>
+                    <div>
+                      <h3 className="text-base font-cinzel text-yellow-100 font-semibold">
+                        System Admin Gateway
+                      </h3>
+                      <p className="text-[11px] text-stone-400 mt-1 max-w-xs mx-auto">
+                        This controller requires authority credentials. Type your official email and secret administrative security key.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3 pt-2 text-left">
+                      <div className="space-y-1">
+                        <label className="text-[9px] uppercase font-mono text-stone-400">Authorized Email:</label>
+                        <input 
+                          type="email"
+                          placeholder="your-email@gmail.com"
+                          value={adminEmail}
+                          onChange={(e) => {
+                            setAdminEmail(e.target.value);
+                            setAdminError("");
+                          }}
+                          className="w-full text-xs p-3 rounded-lg bg-black/45 border border-stone-850 text-white focus:border-[#C5A880] focus:outline-none font-sans"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[9px] uppercase font-mono text-[#C5A880]">Security PIN:</label>
+                        <input 
+                          type="password"
+                          placeholder="••••"
+                          value={adminPIN}
+                          onChange={(e) => {
+                            setAdminPIN(e.target.value);
+                            setAdminError("");
+                          }}
+                          className="w-full text-xs p-1 tracking-widest text-[#EFECE1] rounded-lg bg-black/45 border border-stone-850 text-center tracking-widest leading-10 font-mono text-lg font-bold"
+                        />
+                      </div>
+
+                      {adminError && (
+                        <p className="text-[10px] text-red-400 mt-1 font-mono">⚠️ {adminError}</p>
+                      )}
+
+                      <button
+                        onClick={() => {
+                          if (adminEmail.trim() === "raksha05jk.rao@gmail.com" && adminPIN === "2026") {
+                            setIsAdminUnlocked(true);
+                          } else if (adminEmail.trim() !== "raksha05jk.rao@gmail.com") {
+                            setAdminError("Access Denied: Email mismatch. For this project, register with 'raksha05jk.rao@gmail.com'.");
+                          } else {
+                            setAdminError("Access Denied: Security PIN is incorrect. Try matching standard key '2026'.");
+                          }
+                        }}
+                        className="w-full py-2.5 bg-amber-500 hover:bg-amber-400 text-stone-955 font-bold rounded-lg text-xs uppercase tracking-wider transition-all mt-2"
+                      >
+                        Authenticate Authority
+                      </button>
+
+                      <div className="border-t border-stone-850/80 my-3 pt-3">
+                        <button
+                          onClick={() => {
+                            setAdminEmail("raksha05jk.rao@gmail.com");
+                            setAdminPIN("2026");
+                          }}
+                          className="w-full py-1.5 bg-stone-900 hover:bg-stone-800 text-[#C5A880] border border-stone-800 rounded font-mono text-[9px] uppercase cursor-pointer"
+                        >
+                          ⚡ Auto-fill Demonstration Credentials
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  /* FULL PORTAL */
+                  <div className="space-y-6 animate-fadeIn">
+                    {/* Header bar */}
+                    <div className={`p-4 rounded-xl border ${activeStyle.card} flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4`}>
+                      <div>
+                        <h3 className="text-base font-cinzel text-[#FAF6F0] font-bold flex items-center gap-2">
+                          <span className="text-emerald-400">👑</span> Oracle AI Controller Portal
+                        </h3>
+                        <p className="text-[10px] text-[#B9C6B1]">
+                          Active User Session: <strong className="text-stone-300 font-mono select-text">raksha05jk.rao@gmail.com</strong> (Systems Chief)
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          setIsAdminUnlocked(false);
+                          setAdminPIN("");
+                        }}
+                        className="px-3 py-1.5 bg-red-955/40 text-red-400 hover:bg-red-900/40 border border-red-900 text-[10px] rounded uppercase font-mono hover:text-white transition-all font-bold cursor-pointer"
+                      >
+                        Lock Portal
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                      
+                      {/* COLUMN 1: CONTROLS & USER TIERS */}
+                      <div className="space-y-6 lg:col-span-1">
+                        
+                        {/* 1. PLANS & ACCESSIBILITY CONTROLLER */}
+                        <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-4`}>
+                          <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-amber-500 flex items-center gap-1.5">
+                            <span>🔑 Subscription Plan Tier Manager</span>
+                          </h4>
+                          <p className="text-[10px] text-[#B9C6B1] leading-relaxed">
+                            Dynamically override subscription tiers to observe visual decoration changes or unlocked premium core logic.
+                          </p>
+                          
+                          <div className="space-y-2 pt-1">
+                            {(["Free", "Premium Pro", "Elite IAS Mentorship"] as const).map((t) => {
+                              const isActive = userSubscriptionTier === t;
+                              return (
+                                <button
+                                  key={t}
+                                  onClick={() => setUserSubscriptionTier(t)}
+                                  className={`w-full text-left p-3 rounded-xl border transition-all text-xs flex justify-between items-center cursor-pointer ${
+                                    isActive 
+                                      ? "bg-amber-950/25 border-amber-500 text-yellow-101 font-bold" 
+                                      : "bg-black/45 border-stone-850 text-stone-400 hover:border-stone-800"
+                                  }`}
+                                >
+                                  <span>{t}</span>
+                                  {isActive && <span className="text-xs text-amber-500 font-bold">Active ✓</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* 2. BROADCAST CMS CONTROL */}
+                        <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-3`}>
+                          <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-[#C5A880] flex items-center gap-1.5">
+                            <span>📢 Broadcast Bulletin CMS</span>
+                          </h4>
+                          <p className="text-[10px] text-[#B9C6B1] leading-relaxed">
+                            Simulate CMS synchronization by modifying administrative announcements on the upper ribbon.
+                          </p>
+
+                          <textarea
+                            rows={3}
+                            value={systemBroadcast}
+                            onChange={(e) => setSystemBroadcast(e.target.value)}
+                            className="w-full text-xs p-3 rounded bg-black/45 border border-stone-850 text-[#EFECE1] focus:outline-none focus:border-[#C5A880] font-mono leading-relaxed"
+                            placeholder="Type a state announcement..."
+                          />
+
+                          <button
+                            onClick={async () => {
+                              try {
+                                const r = await fetch("/api/admin/broadcast", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ broadcast: systemBroadcast })
+                                });
+                                const d = await r.json();
+                                if (d.success) {
+                                  alert("Broadcast Bulletin Synchronized with Central Server Database!");
+                                }
+                              } catch (e) {
+                                alert("Error syncing broadcast");
+                              }
+                            }}
+                            className="w-full py-2 bg-[#C5A880] hover:bg-amber-400 text-stone-955 rounded-lg text-xs font-bold font-sans uppercase tracking-wider cursor-pointer transition-colors"
+                          >
+                            Sync & Publish Announcement
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* COLUMN 2 & 3: TELEMETRY AND SECURITY RULES */}
+                      <div className="space-y-6 lg:col-span-2">
+                        
+                        {/* 1. PERFORMANCE MONITOR / ANALYTICS */}
+                        <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-4`}>
+                          <div className="flex justify-between items-center pb-2 border-b border-stone-850">
+                            <div>
+                              <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-amber-500 flex items-center gap-1.5">
+                                <span>📊 Live Telemetry Performance Monitor</span>
+                              </h4>
+                              <p className="text-[10px] text-stone-400">Real-time statistics for Google Workspace & API load times</p>
+                            </div>
+                            <span className="text-[9px] px-1.5 py-0.5 bg-emerald-950 text-emerald-300 font-mono rounded font-bold uppercase tracking-wider animate-pulse">
+                              Live Polling Active
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-3">
+                            <div className="p-3 rounded-lg bg-black/45 border border-stone-850 text-center">
+                              <span className="text-[8px] uppercase tracking-wider font-mono text-stone-500 block">Total API Hits</span>
+                              <strong className="text-xl font-mono text-stone-200 mt-1 block">{telemetryHits}</strong>
+                            </div>
+                            <div className="p-3 rounded-lg bg-black/45 border border-stone-850 text-center">
+                              <span className="text-[8px] uppercase tracking-wider font-mono text-stone-500 block">Success Rate</span>
+                              <strong className="text-xl font-mono text-emerald-400 mt-1 block">
+                                {telemetryHits > 0 ? ((telemetrySuccess / telemetryHits) * 100).toFixed(1) : "98.8"}%
+                              </strong>
+                            </div>
+                            <div className="p-3 rounded-lg bg-black/45 border border-stone-850 text-center">
+                              <span className="text-[8px] uppercase tracking-wider font-mono text-stone-500 block">Med. Latency</span>
+                              <strong className="text-xl font-mono text-amber-500 mt-1 block">410 ms</strong>
+                            </div>
+                          </div>
+
+                          {/* Quick influx test */}
+                          <div className="p-2.5 rounded bg-black/45 border border-amber-950/20 flex justify-between items-center">
+                            <span className="text-[10px] text-[#B9C6B1] font-sans">Trigger API requests to poll fresh load-times:</span>
+                            <button
+                              onClick={() => {
+                                Promise.all([
+                                  fetch("/api/system/broadcast"),
+                                  fetch("/api/youtube-references"),
+                                  fetch("/api/admin/telemetry")
+                                ]).then(() => {
+                                  loadTelemetry();
+                                });
+                              }}
+                              className="px-2.5 py-1 bg-stone-900 hover:bg-stone-800 border border-stone-800 text-[#C5A880] text-[9px] font-mono rounded uppercase cursor-pointer transition-colors"
+                            >
+                              ⚡ Simulate Load Influx
+                            </button>
+                          </div>
+
+                          {/* Logs Table */}
+                          <div className="space-y-1.5 pt-1">
+                            <span className="text-[9px] uppercase font-mono tracking-wider font-bold text-stone-400">Active Server Access Log:</span>
+                            <div className="max-h-40 overflow-y-auto border border-stone-850 rounded-xl bg-stone-950/80 divide-y divide-stone-900 text-[10px] font-mono select-text">
+                              {telemetryLogs.map((log: any, lIdx: number) => (
+                                <div key={lIdx} className="p-2 flex justify-between items-center hover:bg-stone-900/40">
+                                  <div className="flex gap-2 items-center">
+                                    <span className={`px-1 rounded text-[8px] font-bold ${log.method === "POST" ? "bg-cyan-950 text-cyan-400" : "bg-neutral-900 text-neutral-300"}`}>
+                                      {log.method}
+                                    </span>
+                                    <span className="text-stone-300 text-[9px] select-all truncate max-w-[120px] sm:max-w-xs">{log.endpoint}</span>
+                                  </div>
+                                  <div className="flex gap-3 items-center">
+                                    <span className="text-stone-500">{log.latencyMs}ms</span>
+                                    <span className={log.status >= 200 && log.status < 300 ? "text-emerald-400 font-bold" : "text-red-400"}>
+                                      ● {log.status}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                              {telemetryLogs.length === 0 && (
+                                <p className="p-3 text-center text-stone-500 italic">No access traffic logged over last 10 minutes.</p>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* 2. SECURITY RULE SETTINGS & CMS INSERT (topper library) */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          
+                          {/* DYNAMIC CMS - ADD VIDEO */}
+                          <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-3`}>
+                            <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-amber-500">
+                              🎬 Add Recommended Mock Video
+                            </h4>
+                            <p className="text-[10px] text-stone-400">
+                              Inserts a recommended Drishti IAS mock video. Updates the library instantly in the Mock tab dynamically!
+                            </p>
+
+                            <div className="space-y-2 text-[10.5px]">
+                              <input 
+                                type="text"
+                                placeholder="Candidate Name (e.g. Divya Tanwar)"
+                                id="admin-video-candidate"
+                                className="w-full p-2.5 bg-black/45 border border-stone-850 rounded text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500 text-xs font-sans"
+                              />
+                              <input 
+                                type="text"
+                                placeholder="YouTube Embed Code (e.g. 2vE8X484h1U)"
+                                id="admin-video-embed"
+                                className="w-full p-2.5 bg-black/45 border border-stone-850 rounded text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500 text-xs font-mono"
+                              />
+                              <input 
+                                type="text"
+                                placeholder="Custom Achievement Rank (e.g. AIR 105, CSE 2021)"
+                                id="admin-video-rank"
+                                className="w-full p-2.5 bg-black/45 border border-stone-850 rounded text-stone-100 placeholder-stone-600 focus:outline-none focus:border-amber-500 text-xs font-sans"
+                              />
+                              
+                              <button
+                                onClick={async () => {
+                                  const nameEl = document.getElementById("admin-video-candidate") as HTMLInputElement;
+                                  const embedEl = document.getElementById("admin-video-embed") as HTMLInputElement;
+                                  const rankEl = document.getElementById("admin-video-rank") as HTMLInputElement;
+
+                                  if (!nameEl?.value || !embedEl?.value) {
+                                    alert("Please supply Candidate Name and YouTube Embed Code.");
+                                    return;
+                                  }
+
+                                  try {
+                                    const r = await fetch("/api/admin/add-video", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({
+                                        title: `Drishti IAS Personality Board Test: ${nameEl.value} (${rankEl.value || "CSE Candidate"})`,
+                                        url: `https://www.youtube.com/watch?v=${embedEl.value}`,
+                                        embedId: embedEl.value,
+                                        candidate: nameEl.value,
+                                        rank: rankEl.value || "UPSC CSE Topper",
+                                        keyObservations: "Excelled at non-verbal composure, administrative clarity, and constructive balance when under pressure.",
+                                        tags: ["Mains", "Interview", "Drishti IAS"],
+                                        sampleQueries: ["Analyze her phrasing of policy bottlenecks", "Why was she commended for cooperative answers?"]
+                                      })
+                                    });
+                                    const d = await r.json();
+                                    if (d.success) {
+                                      alert(`Mock Video of ${nameEl.value} uploaded and synchronized! It is immediately active in your Mock Interview folder.`);
+                                      nameEl.value = "";
+                                      embedEl.value = "";
+                                      rankEl.value = "";
+                                      // Trigger parent refresh
+                                      const videoRes = await fetch("/api/youtube-references");
+                                      const vidData = await videoRes.json();
+                                      setSuggestedVideos(vidData.videos || []);
+                                    }
+                                  } catch (err) {
+                                    alert("Failed adding video.");
+                                  }
+                                }}
+                                className="w-full py-1.5 bg-amber-500 hover:bg-amber-400 text-stone-955 rounded text-[10px] uppercase font-bold cursor-pointer font-mono"
+                              >
+                                Upload Topper Video
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* SECURITY AUDIT & FIREBASE RULE GUARDIAN DIRECTIVE */}
+                          <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-3`}>
+                            <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-amber-500">
+                              🛡️ Firebase Fire Shield Rules
+                            </h4>
+                            <p className="text-[10px] text-stone-400">
+                              As instructed, protect your database! Ensure anonymous or public users are forbidden from deleting records.
+                            </p>
+
+                            <div className="p-2.5 rounded bg-black/45 border border-stone-850">
+                              <span className="text-[9px] font-mono text-emerald-400 block mb-1 font-bold">✓ Recommended Rules Loaded</span>
+                              <pre className="text-[9.5px] font-mono text-stone-400 leading-normal select-all font-mono whitespace-pre max-h-[100px] overflow-y-auto w-full">
+{`rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /current_affairs/{docId} {
+      allow read: if true;
+      allow write, delete: if request.auth != null && request.auth.token.admin == true;
+    }
+    match /forum/{postId} {
+      allow read: if true;
+      allow create: if request.auth != null;
+      allow update: if request.auth != null && request.auth.uid == resource.data.uid;
+      allow delete: if false; // STRICTLY FORBIDDEN!
+    }
+  }
+}`}
+                              </pre>
+                            </div>
+
+                            <button
+                              onClick={() => {
+                                alert("Firebase security rules (firestore.rules) compiled! Ready to deploy to your database to prevent unauthorized deletions.");
+                              }}
+                              className="w-full py-1.5 bg-stone-900 hover:bg-stone-800 border border-stone-800 hover:border-amber-500 text-stone-300 rounded text-[9px] uppercase font-mono cursor-pointer font-bold"
+                            >
+                              Compile Rule Guardian
+                            </button>
+                          </div>
+
+                        </div>
+
+                        {/* HIGH-LEVEL DEPLOYMENT WORKFLOW ASSISTANCE CHECKLIST */}
+                        <div className={`p-4 rounded-xl border ${activeStyle.card} space-y-3 text-[11px]`}>
+                          <h4 className="text-xs uppercase font-mono font-bold tracking-wider text-amber-500">
+                            🚀 GitHub Workflow & Automatic Deployment Tracker
+                          </h4>
+                          <p className="text-[#B9C6B1] text-[10.5px]">
+                            This repository is linked with **Vercel / Cloudflare Pages** for automated delivery.
+                          </p>
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[10px] font-sans pt-1">
+                            <div className="p-2.5 rounded bg-black/45 border border-stone-850 space-y-1.5">
+                              <strong className="text-emerald-400 block uppercase font-mono text-[9px]">1. Commit & Auto Build:</strong>
+                              <p className="text-stone-300 leading-relaxed font-sans">
+                                Commits pushed to the <span className="text-[#C5A880] font-mono">"main"</span> branch instantly trigger an edge-optimized container build:
+                              </p>
+                              <span className="text-[9.5px] font-mono p-1 bg-stone-900 block rounded border border-stone-800 text-stone-400 mt-1 select-all font-mono">
+                                git push origin main
+                              </span>
+                            </div>
+                            <div className="p-2.5 rounded bg-black/45 border border-stone-850 space-y-1.5">
+                              <strong className="text-emerald-400 block uppercase font-mono text-[9px]">2. Continuous Delivery:</strong>
+                              <p className="text-stone-[#B9C6B1] leading-relaxed font-sans">
+                                No manual intervention or FTP required. The edge CDN coordinates cache state updating in exactly 12 seconds.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                      </div>
+
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

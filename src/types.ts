@@ -105,4 +105,9 @@ export interface RecommendedYTVideo {
   title: string;
   url: string;
   tags: string[];
+  embedId?: string;
+  candidate?: string;
+  rank?: string;
+  keyObservations?: string;
+  sampleQueries?: string[];
 }

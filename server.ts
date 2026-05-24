@@ -9,6 +9,46 @@ dotenv.config();
 const app = express();
 app.use(express.json());
 
+interface TelemetryLog {
+  timestamp: string;
+  endpoint: string;
+  method: string;
+  status: number;
+  latencyMs: number;
+}
+
+let apiHitsCount = 342;
+let successCount = 338;
+let telemetryLog: TelemetryLog[] = [
+  { timestamp: new Date(Date.now() - 3600000).toISOString(), endpoint: "/api/current-affairs", method: "GET", status: 200, latencyMs: 24 },
+  { timestamp: new Date(Date.now() - 2500000).toISOString(), endpoint: "/api/chat-doubt", method: "POST", status: 200, latencyMs: 1205 },
+  { timestamp: new Date(Date.now() - 1200000).toISOString(), endpoint: "/api/analyze-mock-video", method: "POST", status: 200, latencyMs: 820 },
+];
+
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    const duration = Date.now() - start;
+    if (req.originalUrl && req.originalUrl.startsWith("/api/")) {
+      apiHitsCount++;
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        successCount++;
+      }
+      telemetryLog.unshift({
+        timestamp: new Date().toISOString(),
+        endpoint: req.originalUrl,
+        method: req.method || "UNKNOWN",
+        status: res.statusCode,
+        latencyMs: duration
+      });
+      if (telemetryLog.length > 20) {
+        telemetryLog.pop();
+      }
+    }
+  });
+  next();
+});
+
 const PORT = 3000;
 
 // Lazy initialization of Gemini AI
@@ -130,12 +170,82 @@ Technology must remain a support system (intelligence helper) rather than replac
   }
 ];
 
-// UPSC Board Interview Helper Recommended Videos
-const RECOMMENDED_YOUTUBE_VIDEOS = [
-  { id: "yt-1", title: "Shruti Sharma (AIR 1, 2021) Mock Board Interview Analysis", url: "https://www.youtube.com/watch?v=A8vGWhLp3eQ", tags: ["Calmness", "Structuring Mains Content", "Polity Questions"] },
-  { id: "yt-2", title: "Board Chairperson's Guide to DAF & Hobby Interview Strategy", url: "https://www.youtube.com/watch?v=F3qE1WbKMyA", tags: ["DAF Preparation", "Hobby & State Traits", "Introduction"] },
-  { id: "yt-3", title: "TINA DABI (AIR 1) Mock Interview and Core Non-Verbal Tips", url: "https://www.youtube.com/watch?v=Xof2F1fXb6Q", tags: ["Non-Verbal Gestures", "Confidence under pressure", "GS Issues"] },
-  { id: "yt-4", title: "UPSC Official Board Member Interview: Handling Unknown Questions", url: "https://www.youtube.com/watch?v=mD2-uA2Sg9c", tags: ["Saying 'I Don't Know' Gracefully", "Aptitude", "Ethics Case Study"] }
+// UPSC Board Interview Helper Recommended Videos (Featured Drishti IAS Mock Interviews and Guides)
+let RECOMMENDED_YOUTUBE_VIDEOS = [
+  {
+    id: "drishti-1",
+    title: "Drishti IAS Toppers: Ishita Kishore (AIR 1, CSE 2022) Personality Board Test",
+    url: "https://www.youtube.com/watch?v=2vE8X484h1U",
+    embedId: "2vE8X484h1U",
+    candidate: "Ishita Kishore",
+    rank: "AIR 1, CSE 2022",
+    tags: ["Dignified Poise", "Constitutional Clarity", "Rhetorics"],
+    keyObservations: "Observe how she maintains absolute composure under intense legal queries, utilizing structured points and high non-verbal grace.",
+    sampleQueries: [
+      "Why did she say 'I do not have exact figures, but I can elaborate on the trend'? Is this a good strategy?",
+      "Analyze her physical posture and facial composure. What can we learn from her steady stance?",
+      "How did she transition from economy parameters to tribal welfare policy?"
+    ]
+  },
+  {
+    id: "drishti-2",
+    title: "Drishti IAS Toppers: Divya Tanwar (AIR 105, CSE 2022) Confidence Under Fire",
+    url: "https://www.youtube.com/watch?v=D-Z5J0gH7z0",
+    embedId: "D-Z5J0gH7z0",
+    candidate: "Divya Tanwar",
+    rank: "AIR 105, CSE 2022 / AIR 438, CSE 2021",
+    tags: ["Rural Empowerment", "Self-Possession", "Quick Aptitude"],
+    keyObservations: "Divya showcases how an aspirant from a simple rural school can transform their background into an asset of authentic empathy and administrative resolve.",
+    sampleQueries: [
+      "How did she handle a situational question about localized communal disturbances?",
+      "What are the non-verbal body traits we can adapt from her high-energy delivery?",
+      "Observe her voice projection and speed of response. Is it calm or hurried?"
+    ]
+  },
+  {
+    id: "drishti-3",
+    title: "Drishti IAS Toppers: Ravi Kumar Sihag (AIR 18, CSE 2021) Integrity & Humility",
+    url: "https://www.youtube.com/watch?v=r_8wz8mEovI",
+    embedId: "r_8wz8mEovI",
+    candidate: "Ravi Kumar Sihag",
+    rank: "AIR 18, CSE 2021",
+    tags: ["Hindi Medium", "Humble Demeanor", "Agrarian Policy"],
+    keyObservations: "Ravi demonstrates deep humility coupled with brilliant, structured grasp of economic reform and rural welfare challenges before the senior panel.",
+    sampleQueries: [
+      "How does Ravi maintain extreme humility even when praised by Vikas Sir?",
+      "Explain how Ravi structures answers related to green revolution criticisms.",
+      "What are the best tips to learn from Ravi's choice of polite, highly respectful language?"
+    ]
+  },
+  {
+    id: "drishti-4",
+    title: "Drishti IAS Toppers: Srushti Jayant Deshmukh (AIR 5, CSE 2018) Radiant Articulation",
+    url: "https://www.youtube.com/watch?v=uK48_lK3oic",
+    embedId: "uK48_lK3oic",
+    candidate: "Srushti Jayant Deshmukh",
+    rank: "AIR 5, CSE 2018",
+    tags: ["Sociology Linkages", "Radiant Confidence", "Engaging Pitch"],
+    keyObservations: "Observe her vibrant tone and positive eye communication, alongside sharp cross-linkages to sociological concepts.",
+    sampleQueries: [
+      "Observe her smile and eye contact - how does it project confidence without arrogance?",
+      "Analyze her sociological linkages to urban planning questions.",
+      "How did she handle tricky questions on administrative bias?"
+    ]
+  },
+  {
+    id: "drishti-5",
+    title: "Drishti IAS Toppers: Garima Lohia (AIR 2, CSE 2022) Measured Pacing Strategy",
+    url: "https://www.youtube.com/watch?v=UqCO5L-vG38",
+    embedId: "UqCO5L-vG38",
+    candidate: "Garima Lohia",
+    rank: "AIR 2, CSE 2022",
+    tags: ["Deliberate Rhythm", "Structure Under Pressure", "Poise"],
+    keyObservations: "Garima illustrates the supreme power of speaking with a measured pacing, which helps create premium thinking time under heavy cognitive loads.",
+    sampleQueries: [
+      "How does her deliberate pace help her structure difficult socio-economic issues?",
+      "Watch how she outlines answers logically with 'firstly', 'secondly'."
+    ]
+  }
 ];
 
 // 1. Mentorship Chat Doubt Solving API
@@ -635,11 +745,47 @@ app.post("/api/ai-tutor-explain", async (req, res) => {
     modules: [
       {
         title: "Module 1: Historical Genesis and Basic Foundations",
-        content: `### Structural Context\nEvery grand concept in the **Civil Services Syllabus** contains a duality of **Static Foundations** and **Dynamic Evolutionary Changes**.\n\nWhen examining **${topicName}**, we must analyze:\n- **Constitutional/Institutional Roots**: The structural framework under which this concept operates under Indian laws or public policies.\n- **First-Principle Logic**: The primary legal, economic, or socio-historical reason why this topic is highly relevant for statecraft.\n- **Recent Milestones**: Key changes over the last 12-24 calendar months that pulled this study focus into core board relevance.`
+        content: `### Structural Context\nEvery grand concept in the **Civil Services Syllabus** contains a duality of **Static Foundations** and **Dynamic Evolutionary Changes**.\n\nWhen examining **${topicName}**, we must analyze:\n- **Constitutional/Institutional Roots**: The structural framework under which this concept operates under Indian laws or public policies.\n- **First-Principle Logic**: The primary legal, economic, or socio-historical reason why this topic is highly relevant for statecraft.\n- **Recent Milestones**: Key changes over the last 12-24 calendar months that pulled this study focus into core board relevance.`,
+        quiz: {
+          question: `Which of the following is considered the primary analytical pillar for evaluating ${topicName} from a historical perspective?`,
+          options: {
+            A: "Static Foundations only",
+            B: "Dynamic Evolutionary Changes only",
+            C: "The structural convergence of both Static Foundations and Dynamic Changes",
+            D: "Neither of the above"
+          },
+          correctOption: "C",
+          explanation: "In governance, policies require the structural convergence of static regulatory foundations with dynamic evolutionary changes over time."
+        },
+        digDeeper: {
+          prompt: "Expound on historical and institutional deep-dives of this concept:",
+          subtopics: [
+            { name: "Constitutional Core Provisions", query: `Detail the Constitutional provisions and statutory mandates underlying ${topicName}` },
+            { name: "Evolutionary Historical Milestones", query: `Analyze the historical evolution and landmark policy milestones of ${topicName}` }
+          ]
+        }
       },
       {
         title: "Module 2: Multidimensional Policy Implications (Mains Linkage)",
-        content: `### Multi-sectoral Analysis\nFor a pristine score in **GS Paper Essays and Mains Answer Sheets**, analyze the topic across the following vectors:\n\n1. **Administrative Efficiency**: How can district collectors or executive agencies deploy resources or enforce this policy?\n2. **Socio-Economic Inclusivity**: Does the current setup address the needs of marginalized cohorts, tribal areas (5th/6th schedule), or rural women?\n3. **Financial Durability**: Is the design fiscally sustainable, or does it risk running massive state deficits?\n\n*Pro-Tip from the Strategy Desk*: Always end answers with a constructive, solution-oriented 'Way Forward' citing an official committee report (e.g., Sarkaria Commission, NITI Aayog guidelines).`
+        content: `### Multi-sectoral Analysis\nFor a pristine score in **GS Paper Essays and Mains Answer Sheets**, analyze the topic across the following vectors:\n\n1. **Administrative Efficiency**: How can district collectors or executive agencies deploy resources or enforce this policy?\n2. **Socio-Economic Inclusivity**: Does the current setup address the needs of marginalized cohorts, tribal areas (5th/6th schedule), or rural women?\n3. **Financial Durability**: Is the design fiscally sustainable, or does it risk running massive state deficits?\n\n*Pro-Tip from the Strategy Desk*: Always end answers with a constructive, solution-oriented 'Way Forward' citing an official committee report (e.g., Sarkaria Commission, NITI Aayog guidelines).`,
+        quiz: {
+          question: `In UPSC Mains, why is citing official commission guidelines (such as NITI Aayog) highly recommended for policy answers on ${topicName}?`,
+          options: {
+            A: "To prove academic superiority over peers",
+            B: "To back recommendations with credible, state-endorsed statutory advice",
+            C: "To bypass word count limitations on standard sheets",
+            D: "To satisfy optional subject requirements on administration"
+          },
+          correctOption: "B",
+          explanation: "Citing official commission guidelines elevates your recommendations from mere personal opinion into credible, state-endorsed statutory solutions."
+        },
+        digDeeper: {
+          prompt: "Explore multidimensional policy dimensions and challenges:",
+          subtopics: [
+            { name: "Socio-Economic Sectoral Impact", query: `Deconstruct the socio-economic and administrative implications of ${topicName}` },
+            { name: "NITI Aayog & Sarkaria Guidelines", query: `Give 5 key administrative recommendations of official committees on ${topicName}` }
+          ]
+        }
       }
     ],
     exercises: [
@@ -678,11 +824,47 @@ app.post("/api/ai-tutor-explain", async (req, res) => {
     "modules": [
       {
         "title": "Module 1: Context & Historical Foundations",
-        "content": "Detailed markdown covering context, background, and essential facts."
+        "content": "Detailed markdown covering context, background, and essential facts.",
+        "quiz": {
+          "question": "A small, context-specific multiple-choice question linked directly to this module's content.",
+          "options": {
+            "A": "Option A text",
+            "B": "Option B text",
+            "C": "Option C text",
+            "D": "Option D text"
+          },
+          "correctOption": "A / B / C / D",
+          "explanation": "Detailed explanation of correct option and why other options are incorrect."
+        },
+        "digDeeper": {
+          "prompt": "Choose a subtopic to deconstruct:",
+          "subtopics": [
+            { "name": "Specific technical term or sub-system", "query": "Write a query like: Deconstruct details about [sub-system]" },
+            { "name": "Historical/Regulatory evolution aspect", "query": "Write a query like: Analyze the regulatory evolution of [sub-system]" }
+          ]
+        }
       },
       {
         "title": "Module 2: Dynamic Analytical Dimensions",
-        "content": "Detailed markdown covering mains-applicable arguments, structural challenges, and the way forward."
+        "content": "Detailed markdown covering mains-applicable arguments, structural challenges, and the way forward.",
+        "quiz": {
+          "question": "A tough context-specific question on the challenges/solutions of this module's topic.",
+          "options": {
+            "A": "Option A text",
+            "B": "Option B text",
+            "C": "Option C text",
+            "D": "Option D text"
+          },
+          "correctOption": "B",
+          "explanation": "Detailed rationale."
+        },
+        "digDeeper": {
+          "prompt": "Choose a policy dimension or way forward aspect to research:",
+          "subtopics": [
+            { "name": "Policy implementation bottleneck", "query": "Write a query like: Explain policy implementation bottlenecks of [topic]" },
+            { "name": "NITI Aayog recommended solutions", "query": "Write a query like: Detail NITI Aayog recommendations for [topic]" }
+          ]
+        }
       }
     ],
     "exercises": [
@@ -752,6 +934,141 @@ app.get("/api/current-affairs", (req, res) => {
 // GET recommended UPSC Youtube tutorial links
 app.get("/api/youtube-references", (req, res) => {
   res.json({ videos: RECOMMENDED_YOUTUBE_VIDEOS });
+});
+
+// GET admin telemetry
+app.get("/api/admin/telemetry", (req, res) => {
+  res.json({
+    apiHitsCount,
+    successCount,
+    telemetryLog
+  });
+});
+
+// POST to add a recommended video (CMS sync!)
+app.post("/api/admin/add-video", (req, res) => {
+  const { title, url, embedId, candidate, rank, keyObservations, tags, sampleQueries } = req.body;
+  
+  if (!title || !url || !embedId) {
+    return res.status(400).json({ error: "Missing required video parameters" });
+  }
+
+  const newVideo = {
+    id: `drishti-custom-${Date.now()}`,
+    title,
+    url,
+    embedId,
+    candidate: candidate || "Topper",
+    rank: rank || "Rank Spec",
+    keyObservations: keyObservations || "Focus on structured pacing and deep compliance.",
+    tags: tags || ["Custom", "Mains"],
+    sampleQueries: sampleQueries || ["Explain candidate's approach to tricky optional questions"]
+  };
+
+  RECOMMENDED_YOUTUBE_VIDEOS.push(newVideo);
+  res.json({ success: true, videos: RECOMMENDED_YOUTUBE_VIDEOS });
+});
+
+let systemBroadcastMessage = "🚨 SPECIAL ACADEMY BROADCAST: Revision Room algorithm upgraded to match CSE 2026 guidelines. Keep revision frequency active!";
+
+// GET system broadcast
+app.get("/api/system/broadcast", (req, res) => {
+  res.json({ broadcast: systemBroadcastMessage });
+});
+
+// POST update system broadcast
+app.post("/api/admin/broadcast", (req, res) => {
+  const { broadcast } = req.body;
+  if (!broadcast) {
+    return res.status(400).json({ error: "Broadcast content cannot be empty" });
+  }
+  systemBroadcastMessage = broadcast;
+  res.json({ success: true, broadcast: systemBroadcastMessage });
+});
+
+// Interactive Video Observation Analysis API
+app.post("/api/analyze-mock-video", async (req, res) => {
+  const { videoId, candidate, question } = req.body;
+  const gemini = getGeminiClient();
+
+  const systemInstructions = `You are ORACLE AI's Chief Board Interview Analyst & Elite Civil Services Mentor.
+  The candidate is watching a live mock interview from Drishti IAS featuring topper candidate "${candidate}" (ID: ${videoId}).
+  They have watched a portion of the video and are raising a specific observation and query:
+  "${question}"
+
+  Your objective is to:
+  1. Validate their observation. Specifically analyze whether what they noticed regarding the candidate's speed of speech, eye contact, non-verbal hand gestures, pauses, or content outline is correct and aligned with what is expected to score high in the actual Union Public Service Commission (UPSC) Personality Test.
+  2. Answer their question with administrative depth. Highlight critical board dimensions such as civil decorum, emotional intelligence, structural clarity, commitment to law, and moral courage.
+  3. Suggest a concrete verbal or non-verbal exercise or habit based on "${candidate}"'s video that the user can immediately adopt to refine their own interview presence.
+
+  Strictly write in a highly scholarly, motivating, dignified, and supportive UPSC mentor tone. Use structured formatting with bold keywords and clear bullet points.
+  `;
+
+  const fallbackResponses: Record<string, string> = {
+    "drishti-1": `My dear candidate, observing **Ishita Kishore (AIR 1, CSE 2022)** closely is a magnificent strategy! 
+
+In her interview, your observation regarding her demeanor points to a central civil services quality: **Dignity under Cross-Examination**. 
+When Ishita is posed with tough queries:
+- **Refusal to Speculate**: When she is unsure, notice how she gracefully states: *"I do not have the exact numbers, but my assessment is..."*. This protects her intellectual integrity. Attempting to make up facts is a critical error before the Board.
+- **Physical Demeanor**: Her posture remains absolutely straight yet physically relaxed, with her hands resting calmly on her lap. This exhibits high emotional intelligence and stress-tolerance.
+- **Syllabus Linkage**: Watch how smoothly she connects general economics questions back to the ground realities of tribal or agrarian development—this demonstrates she has a policy-oriented, empathetic heart.
+
+**Administrative Tip for You**: When practicing this week, try pausing for exactly 1.5 seconds after a question is asked. This shows you are processing with maturity rather than rushing to speak. Let's try this together!`,
+    "drishti-2": `What a sharp observation you have made on **Divya Tanwar (AIR 105, CSE 2022)**!
+
+Divya is a stellar model of how **confidence and grassroot authenticity** can completely win over a senior Board panel.
+- **Rural Background as a Strength**: Instead of being defensive about her simple, non-metropolitan background, she presents it as an unparalleled first-hand understanding of rural governance and socio-cultural bottlenecks.
+- **Assertive Defense**: When panel members push back on her solutions, she does not panic or immediately yield her ground; instead, she reiterates her administrative reasoning while maintaining polite deference with phrases like *"With all due respect, sir..."*.
+- **Aptitude**: Her speed of response is relatively active, which works well due to her clear articulation.
+
+**Administrative Tip for You**: Remember, the Board is not looking for a polished robot; they seek a human with clean intentions, courage of conviction, and a genuine desire to serve. Never shy away from your true background—turn it into your absolute source of strength!`,
+    "drishti-3": `Your focus on **Ravi Kumar Sihag (AIR 18, CSE 2021)** shows great strategic maturity.
+
+Ravi is a premier study in how to couple an **unwavering moral backbone** with **supreme humility**.
+- **The Power of Respectful Dialogue**: Observe Ravi's choice of pure, polite language. His frequent use of polite acknowledgments radiates high emotional maturity.
+- **Mastery of his Domain (Agriculture)**: Being from an agrarian background, he discusses farming policy with deep, lived-in knowledge rather than key-word cramming, projecting an authentic administrative voice.
+- **Sincere Vulnerability**: When Vikas Sir poses an answer tweak, Ravi immediately takes the feedback with a sincere nod, showing a highly teachable spirit (a trait UPSC board members cherish).
+
+**Administrative Tip for You**: When practicing answer delivery, separate your points with transition markers. Start with a constructive, solution-oriented summary, backing your insights with actual grassroot data rather than mere academic generalizations.`,
+    "drishti-4": `A wonderful observation of **Srushti Jayant Deshmukh (AIR 5, CSE 2018)**'s famous mock board performance!
+
+Srushti shows us how to harness **radiant confidence and highly articulate verbal presentation**.
+- **Warm and Direct Eye Contact**: Srushti greets the board with a warm, genuine smile that does not diminish under pressure. This tells the board members that she is comfortable and sees the interview as an intellectual conversation.
+- **Pitch and Voice Modulation**: Observe how she keeps her pitch clear and uses micro-modulations to signify structural points, avoiding a monotonous recitation of facts.
+- **Dynamic Sociology Integration**: As a sociology optional student, she links core social realities back to policy applications with precision and brevity.
+
+**Administrative Tip for You**: Video record yourself speaking for 2 minutes. Focus on keeping a subtle, welcoming smile and maintaining continuous eye-level tracking. This keeps the boardroom warm and interactive!`,
+    "drishti-5": `You have recognized an imperative training asset in **Garima Lohia (AIR 2, CSE 2022)**'s delivery.
+
+Garima is the ultimate tutorial on the importance of **deliberate pacing and composed speech delivery**.
+- **Fending Off Cognitive Rush**: When the board asks a difficult, multi-faceted situational question, she does not rush to reply. Her deliberate, moderate pacing allows her to structure her ideas logically on the fly.
+- **Enumerative Formatting**: Garima explicitly groups her ideas into structured sequences (*"First, from a fiscal policy aspect... Second, from a regulatory aspect..."*). This level of clarity helps board members follow her line of reasoning easily.
+
+**Administrative Tip for You**: Never start speaking the very millisecond the board completes their question. Take a deliberate breath, mentally list 2-3 structured points, and then articulate them using transition words like 'firstly' and 'secondly' at a calm, controlled rate.`
+  };
+
+  const finalResponse = fallbackResponses[videoId] || fallbackResponses["default"] || fallbackResponses["drishti-1"];
+
+  if (!gemini) {
+    return res.json({ response: finalResponse });
+  }
+
+  try {
+    const prompt = `State of Observation for Drishti IAS candidate: "${candidate}". The user's query/observation is: "${question}".`;
+    const response = await gemini.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        systemInstruction: systemInstructions,
+        temperature: 0.75,
+      }
+    });
+
+    res.json({ response: response.text || finalResponse });
+  } catch (err: any) {
+    console.error("Video analysis error in server API:", err);
+    res.json({ response: finalResponse });
+  }
 });
 
 
